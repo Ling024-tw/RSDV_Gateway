@@ -7,6 +7,7 @@ from collections import OrderedDict
 from threading import Lock
 
 from crypto_utils import CryptoError, decrypt_json, encrypt_json
+from transport_mode import get_mode, choose_mode_at_startup
 import os
 import sys
 import threading
@@ -295,6 +296,8 @@ REPLAY_LIMIT = 10000
 @app.post("/api/receive_encrypted")
 async def receive_encrypted(envelope: dict[str, Any]):
     """Verify AES-GCM before running plugins. Reject tampering and repeated nonces."""
+    if get_mode() != "aesgcm":
+        raise HTTPException(status_code=403, detail="Receiver 目前為明文模式")
     try:
         payload = decrypt_json(envelope, purpose="gateway-receiver-request")
     except RuntimeError as error:
@@ -323,8 +326,8 @@ async def receive_encrypted(envelope: dict[str, Any]):
 @app.post("/api/receive")
 async def receive_data(message: TransferMessage):
     """Legacy plaintext endpoint: disabled by default for encrypted demonstrations."""
-    if os.environ.get("ALLOW_PLAINTEXT_RECEIVE", "0") != "1":
-        raise HTTPException(status_code=403, detail="明文接收已停用，請使用 /api/receive_encrypted")
+    if get_mode() != "plaintext":
+        raise HTTPException(status_code=403, detail="Receiver 目前為加密模式，請使用 /api/receive_encrypted")
     return await process_message(message)
 
 
@@ -821,22 +824,26 @@ def run_sender(
             print_json("準備傳送的JSON", payload)
 
             if input_yes_no("是否傳送這筆資料？",default=True):
-                request_id = uuid.uuid4().hex
-                encrypted_request = encrypt_json(
-                    {"request_id": request_id, "data": payload},
-                    purpose="sender-gateway-request",
-                )
-                encrypted_response = request_json(
-                    "POST", f"{gateway_base_url}/transfer_encrypted", encrypted_request
-                )
-                try:
-                    reply = decrypt_json(encrypted_response, purpose="gateway-sender-response")
-                except CryptoError as error:
-                    raise RuntimeError(f"Gateway 加密回應驗證失敗：{error}") from error
-                if reply.get("request_id") != request_id or not isinstance(reply.get("data"), dict):
-                    raise RuntimeError("Gateway 回應識別碼或資料格式錯誤")
-                result = reply["data"]
-                print_json("中轉端回傳結果（已解密）",result)
+                if get_mode() == "aesgcm":
+                    request_id = uuid.uuid4().hex
+                    encrypted_request = encrypt_json(
+                        {"request_id": request_id, "data": payload},
+                        purpose="sender-gateway-request",
+                    )
+                    encrypted_response = request_json(
+                        "POST", f"{gateway_base_url}/transfer_encrypted", encrypted_request
+                    )
+                    try:
+                        reply = decrypt_json(encrypted_response, purpose="gateway-sender-response")
+                    except CryptoError as error:
+                        raise RuntimeError(f"Gateway 加密回應驗證失敗：{error}") from error
+                    if reply.get("request_id") != request_id or not isinstance(reply.get("data"), dict):
+                        raise RuntimeError("Gateway 回應識別碼或資料格式錯誤")
+                    result = reply["data"]
+                    print_json("中轉端回傳結果（已解密）", result)
+                else:
+                    result = request_json("POST", f"{gateway_base_url}/transfer", payload)
+                    print_json("中轉端回傳結果（明文）", result)
 
                 next_menu = choose_after_send_menu()
 
@@ -992,6 +999,7 @@ def main() -> None:
 
     arguments = build_argument_parser().parse_args()
     mode = arguments.mode or choose_mode()
+    choose_mode_at_startup()
     DEVICE_NAME = arguments.name or input_nonempty(
         "請輸入本機設備名稱",
         os.getenv("DEVICE_NAME", "device1"),

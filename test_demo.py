@@ -18,6 +18,7 @@ TEST_KEY = bytes(range(16))
 def setup(monkeypatch):
     monkeypatch.setenv("AES_KEY_HEX", TEST_KEY.hex())
     monkeypatch.delenv("ALLOW_LEGACY_TRANSFER", raising=False)
+    monkeypatch.delenv("TRANSPORT_MODE", raising=False)
     monkeypatch.delenv("ALLOW_PLAINTEXT_RECEIVE", raising=False)
     device_node.DEVICE_NAME = "pi1"
     device_node.load_plugins(["calculator", "message"])
@@ -106,3 +107,29 @@ def test_plaintext_receiver_disabled_by_default():
     c = TestClient(device_node.app)
     r = c.post("/api/receive", json={"source":"a", "target":"pi1", "action":"calculate_sum", "parameters":{"a":1,"b":2}})
     assert r.status_code == 403
+
+
+def test_plaintext_mode_end_to_end(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRANSPORT_MODE", "plaintext")
+    registry = DeviceRegistry(tmp_path / "devices.json")
+    registry.set_device("pi1", {"ip": "127.0.0.1", "port": 8080, "api_path": "/api/receive"})
+    receiver = TestClient(device_node.app)
+
+    async def fake_forward(url, payload):
+        assert url.endswith("/api/receive")
+        resp = receiver.post("/api/receive", json=payload)
+        resp.raise_for_status()
+        return resp.json()
+
+    monkeypatch.setattr(routes, "forward_message", fake_forward)
+    gateway = TestClient(create_app(registry))
+    command = {"source":"sender1", "target":"pi1", "action":"calculate_sum", "parameters":{"a":3,"b":5}}
+    response = gateway.post("/transfer", json=command)
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["sum"] == 8
+    assert gateway.post("/transfer_encrypted", json={}).status_code == 403
+    assert receiver.post("/api/receive_encrypted", json={}).status_code == 403
+
+
+def test_encrypted_mode_is_default_and_no_plaintext_fallback():
+    assert TestClient(device_node.app).post("/api/receive", json={"source":"a", "target":"pi1", "action":"calculate_sum", "parameters":{"a":1,"b":2}}).status_code == 403

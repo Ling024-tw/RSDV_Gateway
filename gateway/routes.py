@@ -6,6 +6,7 @@ from threading import Lock
 import os
 
 from crypto_utils import encrypt_json, decrypt_json, CryptoError
+from transport_mode import get_mode
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -116,15 +117,20 @@ async def _perform_transfer(message: TransferMessage, request: Request) -> dict[
         raise HTTPException(status_code=404, detail="找不到指定設備")
     payload = jsonable_encoder(message)
     try:
-        envelope = encrypt_json(payload, purpose="gateway-receiver-request")
-        encrypted_response = await forward_encrypted(target_url, envelope)
-        device_reply = decrypt_json(encrypted_response, purpose="receiver-gateway-response")
-        if device_reply.get("request_nonce") != envelope["nonce"]:
-            raise CryptoError("Receiver 回應與原請求不相符")
-        device_response = device_reply.get("data")
-        if not isinstance(device_response, dict):
-            raise CryptoError("Receiver 解密回應格式錯誤")
-    except (RuntimeError, CryptoError) as error:
+        if get_mode() == "aesgcm":
+            envelope = encrypt_json(payload, purpose="gateway-receiver-request")
+            encrypted_response = await forward_encrypted(target_url, envelope)
+            device_reply = decrypt_json(encrypted_response, purpose="receiver-gateway-response")
+            if device_reply.get("request_nonce") != envelope["nonce"]:
+                raise CryptoError("Receiver 回應與原請求不相符")
+            device_response = device_reply.get("data")
+            if not isinstance(device_response, dict):
+                raise CryptoError("Receiver 解密回應格式錯誤")
+        else:
+            device_response = await forward_message(target_url, payload)
+            if not isinstance(device_response, dict):
+                raise ValueError("Receiver 明文回應格式錯誤")
+    except (RuntimeError, CryptoError, ValueError) as error:
         raise HTTPException(status_code=502, detail=f"加密轉送或驗證失敗：{error}") from error
     except httpx.RequestError as error:
         raise HTTPException(status_code=502, detail=f"無法連線目標設備：{error}") from error
@@ -143,6 +149,8 @@ async def _perform_transfer(message: TransferMessage, request: Request) -> dict[
 
 @router.post("/transfer_encrypted")
 async def transfer_encrypted(envelope: dict[str, Any], request: Request):
+    if get_mode() != "aesgcm":
+        raise HTTPException(status_code=403, detail="Gateway 目前為明文模式，請使用 /transfer")
     # The client message never arrives as plaintext on the wire.
     try:
         payload = decrypt_json(envelope, purpose="sender-gateway-request")
@@ -166,6 +174,6 @@ async def transfer_encrypted(envelope: dict[str, Any], request: Request):
 @router.post("/transfer")
 async def transfer(message: TransferMessage, request: Request):
     # Do not silently fall back to plaintext Sender -> Gateway.
-    if os.environ.get("ALLOW_LEGACY_TRANSFER", "0") != "1":
-        raise HTTPException(status_code=403, detail="明文傳輸已停用：請使用 /transfer_encrypted")
+    if get_mode() != "plaintext":
+        raise HTTPException(status_code=403, detail="Gateway 為加密模式，請使用 /transfer_encrypted")
     return await _perform_transfer(message, request)
