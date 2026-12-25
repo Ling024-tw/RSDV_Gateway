@@ -8,6 +8,7 @@ from threading import Lock
 
 from crypto_utils import CryptoError, decrypt_json, encrypt_json
 from transport_mode import get_mode, choose_mode_at_startup
+from key_setup import setup_device_key
 import os
 import sys
 import threading
@@ -1000,6 +1001,7 @@ def main() -> None:
     arguments = build_argument_parser().parse_args()
     mode = arguments.mode or choose_mode()
     choose_mode_at_startup()
+    setup_device_key()
     DEVICE_NAME = arguments.name or input_nonempty(
         "請輸入本機設備名稱",
         os.getenv("DEVICE_NAME", "device1"),
