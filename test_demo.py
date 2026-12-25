@@ -133,3 +133,61 @@ def test_plaintext_mode_end_to_end(tmp_path, monkeypatch):
 
 def test_encrypted_mode_is_default_and_no_plaintext_fallback():
     assert TestClient(device_node.app).post("/api/receive", json={"source":"a", "target":"pi1", "action":"calculate_sum", "parameters":{"a":1,"b":2}}).status_code == 403
+
+
+def test_gateway_always_rotates_even_with_old_env(monkeypatch):
+    import key_setup
+    monkeypatch.setenv("TRANSPORT_MODE", "aesgcm")
+    monkeypatch.setenv("AES_KEY_HEX", "01" * 16)
+    monkeypatch.setattr(key_setup.secrets, "token_hex", lambda n: "ab" * n)
+    key_setup.setup_gateway_key()
+    assert key_setup.load_key() == bytes.fromhex("ab" * 16)
+
+
+def test_gateway_auto_rotates_each_start(monkeypatch):
+    import key_setup
+    monkeypatch.setenv("TRANSPORT_MODE", "aesgcm")
+    keys = iter(["11" * 16, "22" * 16])
+    monkeypatch.setattr(key_setup.secrets, "token_hex", lambda n: next(keys))
+    key_setup.setup_gateway_key()
+    first = key_setup.load_key()
+    key_setup.setup_gateway_key()
+    assert first != key_setup.load_key()
+
+
+def test_device_new_key_saved_then_reused(monkeypatch, tmp_path):
+    import key_setup
+    file = tmp_path / "private" / "device_aes_key"
+    monkeypatch.setenv("RSDV_DEVICE_KEY_FILE", str(file))
+    monkeypatch.setenv("TRANSPORT_MODE", "aesgcm")
+    monkeypatch.setattr(key_setup.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "1")
+    monkeypatch.setattr(key_setup, "getpass", lambda prompt="": "01" * 16)
+    key_setup.setup_device_key()
+    assert key_setup.load_key() == bytes.fromhex("01" * 16)
+    assert file.read_text().strip() == "01" * 16
+    if key_setup.os.name != "nt":
+        assert file.stat().st_mode & 0o777 == 0o600
+    monkeypatch.setattr("builtins.input", lambda prompt="": "2")
+    monkeypatch.setattr(key_setup, "getpass", lambda prompt="": (_ for _ in ()).throw(AssertionError("should not prompt")))
+    key_setup.setup_device_key()
+    assert key_setup.load_key() == bytes.fromhex("01" * 16)
+
+
+def test_plaintext_requires_no_key(monkeypatch):
+    import key_setup
+    monkeypatch.setenv("TRANSPORT_MODE", "plaintext")
+    monkeypatch.setenv("AES_KEY_HEX", "INVALID")
+    key_setup.setup_gateway_key()
+    assert "AES_KEY_HEX" not in __import__("os").environ
+    key_setup.setup_device_key()
+
+
+def test_no_key_fallback_in_noninteractive_device(monkeypatch):
+    import key_setup
+    monkeypatch.setenv("TRANSPORT_MODE", "aesgcm")
+    monkeypatch.setenv("AES_KEY_HEX", "01" * 16)
+    monkeypatch.setattr(key_setup.sys.stdin, "isatty", lambda: False)
+    with pytest.raises(RuntimeError):
+        key_setup.setup_device_key()
+    assert "AES_KEY_HEX" not in __import__("os").environ

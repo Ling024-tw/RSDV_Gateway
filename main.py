@@ -9,6 +9,7 @@ from gateway.app import create_app
 from gateway.cli import choose_listen_port, prepare_device_settings
 from gateway.device_registry import DeviceRegistry
 from transport_mode import choose_mode_at_startup
+from key_setup import setup_gateway_key
 
 
 # 原始碼執行時放在 main.py 旁邊；PyInstaller 打包後放在執行檔旁邊。
@@ -21,6 +22,7 @@ else:
 def main() -> None:
     """準備設備設定、建立 FastAPI 並啟動 Uvicorn。"""
     choose_mode_at_startup()
+    setup_gateway_key()
     registry = DeviceRegistry(APP_DIRECTORY / "devices.json")
     prepare_device_settings(registry)
 

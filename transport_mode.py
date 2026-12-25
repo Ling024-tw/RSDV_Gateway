@@ -16,15 +16,16 @@ def get_mode() -> str:
 
 
 def choose_mode_at_startup() -> str:
-    """Interactive selection with explicit environment override for automation."""
-    if "TRANSPORT_MODE" in os.environ:
-        mode = get_mode()
-    elif sys.stdin.isatty():
+    """Always ask interactive users; headless automation may use TRANSPORT_MODE."""
+    if sys.stdin.isatty():
         while True:
             print("\n===== 傳輸加密設定 =====")
             print("1. AES-GCM 加密（預設）")
             print("2. 不加密（僅適用隔離測試環境）")
-            answer = input("請選擇 [預設 1]：").strip()
+            try:
+                answer = input("請選擇 [預設 1]：").strip()
+            except (EOFError, KeyboardInterrupt):
+                raise RuntimeError("已取消選擇加密模式") from None
             if answer in {"", "1"}:
                 mode = "aesgcm"
                 break
@@ -33,7 +34,7 @@ def choose_mode_at_startup() -> str:
                 break
             print("請輸入 1 或 2")
     else:
-        mode = "aesgcm"
+        mode = get_mode()
     os.environ["TRANSPORT_MODE"] = mode
     print(f"目前傳輸模式：{'AES-GCM 加密' if mode == 'aesgcm' else '明文（不加密）'}")
     return mode
