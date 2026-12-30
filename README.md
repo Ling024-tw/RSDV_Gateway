@@ -60,9 +60,7 @@ Sender (TX)  <--HTTP API-->  Gateway (KV260 / Linux PS)  <--HTTP API-->  Receive
 | `plugins/message.py` | 提供 `send_message`：接收字串，計算長度並回傳轉換為大寫的文字。 | 由 Receiver 的 Plugin 載入機制註冊與呼叫。 |
 | `devices.json` | 儲存 Gateway 的設備名稱、IP、Port 與 API 路徑設定。 | 由 `device_registry.py` 讀寫；非加密金鑰儲存檔。 |
 | `requirements.txt` | 列出安裝 Gateway／Device Node 所需的 Python 套件。 | 用於 `pip install -r requirements.txt`。 |
-| `tamper_proxy.py`（測試工具） | 測試時攔截加密 HTTP 請求，翻轉 `ciphertext` 的一個位元再轉送，確認 Gateway 的 AES-GCM 驗證拒絕機制。 | **僅用於測試**，不屬於正式資料轉送的必要元件；需確認已放入 Repository 才列為實際檔案。 |
-
-> `crypto_utils.py` 與 `tamper_proxy.py` 的實際存放位置可能因版本不同而變動；若目前 GitHub 版本將加密函式整合於其他檔案，請以實際路徑取代上述名稱。不要將測試 Proxy 誤認為正常通訊流程必經的元件。
+| `tamper_proxy.py`（測試工具） | 測試時攔截加密 HTTP 請求，翻轉 `ciphertext` 的一個位元再轉送，確認 Gateway 的 AES-GCM 驗證拒絕機制。 | **僅用於測試**，不屬於正式資料轉送的必要元件。 |
 
 #### Gateway 模組之間的呼叫關係
 
