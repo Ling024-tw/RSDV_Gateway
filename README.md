@@ -214,23 +214,3 @@ sudo tcpdump -i enp0s8 -nn -s 0 -A -l \
 3. **金鑰分配：** 測試採人工輸入／共享金鑰，尚非正式的自動化安全金鑰交換系統。正式部署應另行考慮金鑰保管、身分驗證及 HTTPS／TLS。
 4. **Metadata 可見：** 使用 HTTP 時，即使 JSON 指令以 AES-GCM 加密，IP、Port、HTTP API 路徑與部分標頭仍可能被觀察到。
 
-## 8. 專題範圍與分工
-
-本 README 對應的 **PS／軟體部分**包括：
-
-- API Gateway 路由與設備管理
-- Sender／Receiver 程式開發
-- AES-GCM 軟體加解密及模式切換
-- TX → Gateway → RX 完整通訊與回傳測試
-- tcpdump 抓包、錯誤金鑰與密文篡改測試
-
-FPGA AES-GCM IP、Vivado、Bitstream 與硬體模擬屬於另一個獨立工作範圍，詳細內容參考：[KV260_AES_GCM](https://github.com/CWT0611/KV260_AES_GCM)。
-
-## 9. 相關資源
-
-- [RSDV Gateway 原始碼](https://github.com/Ling024-tw/RSDV_Gateway)
-- [FPGA AES-GCM 專案](https://github.com/CWT0611/KV260_AES_GCM)
-
----
-
-**說明：** 本專案為 FPGA／嵌入式系統課程之教學與功能驗證作品，示範應用層 API 路由、AES-GCM 軟體加密與資料完整性驗證，並非經過完整安全稽核的正式產品。
