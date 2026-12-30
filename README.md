@@ -54,7 +54,7 @@ Sender (TX)  <--HTTP API-->  Gateway (KV260 / Linux PS)  <--HTTP API-->  Receive
 | `gateway/routes.py` | 定義 Gateway API：設備查詢、服務查詢及明文／加密請求的接收、驗證與轉送流程。 | 接收 Sender 請求，呼叫加密與轉送功能。 |
 | `gateway/forwarding.py` | 向指定 Receiver 發出 HTTP 請求、查詢支援的 Plugin 功能、取得回應並處理下游連線或狀態錯誤。 | 由 Gateway 路由呼叫，使用 HTTPX 通訊。 |
 | `gateway/schemas.py` | 定義並驗證標準 JSON 指令格式（例如 `source`、`target`、`action`、`parameters`）。 | 協助 API 拒絕格式不符的請求。 |
-| `crypto_utils.py`（若為獨立檔案） | 集中處理 AES-GCM 加解密、nonce、金鑰與加密封裝、認證驗證；依版本可能包含不同傳輸方向的金鑰衍生邏輯。 | 由 Gateway 與 Device Node 的加密流程共用。 |
+| `crypto_utils.py` | 集中處理 AES-GCM 加解密、nonce、金鑰與加密封裝、認證驗證；依版本可能包含不同傳輸方向的金鑰衍生邏輯。 | 由 Gateway 與 Device Node 的加密流程共用。 |
 | `device_node.py` | 統一的設備節點程式；依互動選單擔任 Sender、Receiver 或雙向節點，負責傳送指令、接收請求、載入 Plugin 及回傳結果。 | Sender 與 Gateway 通訊；Receiver 依 `action` 執行外掛。 |
 | `plugins/calculator.py` | 提供 `calculate_sum`：接收數字 `a`、`b` 並回傳兩數總和。 | 由 Receiver 的 Plugin 載入機制註冊與呼叫。 |
 | `plugins/message.py` | 提供 `send_message`：接收字串，計算長度並回傳轉換為大寫的文字。 | 由 Receiver 的 Plugin 載入機制註冊與呼叫。 |
