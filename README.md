@@ -41,6 +41,56 @@ Sender (TX)  <--HTTP API-->  Gateway (KV260 / Linux PS)  <--HTTP API-->  Receive
 
 另提供設備與可用功能查詢 API（例如 `/devices`、`/capabilities/{target}`）；加密模式下 HTTP 路徑及標頭仍可能可見，應用層 JSON 指令內容以密文封裝。
 
+### 程式模組與檔案職責
+
+專案採用 **Gateway（中轉服務）**、**Device Node（傳送／接收節點）**、**AES-GCM 加密模組**與 **Plugin（功能外掛）** 分工。以下依各模組在系統中的職責說明；若不同 GitHub 版本的檔名或檔案位置有差異，請以該版本原始碼為準。
+
+| 模組／檔案 | 主要功能 | 與其他模組的關係 |
+|---|---|---|
+| `main.py` | Gateway 程式入口；處理啟動流程、載入設備設定、選擇傳輸模式、準備加密設定並啟動 HTTP 服務。 | 組合 `gateway/` 的功能並啟動 Uvicorn。 |
+| `gateway/app.py` | 建立 FastAPI 應用程式，註冊 API 路由及共用的設備設定。 | 將 `routes.py` 與設備管理物件連結。 |
+| `gateway/cli.py` | Gateway 終端機互動介面：輸入設備名稱、IP、Port、API 路徑，以及沿用、修改或建立設備列表。 | 與 `device_registry.py` 配合管理設定。 |
+| `gateway/device_registry.py` | 管理已登記的目標設備；讀取、驗證與儲存 `devices.json`，依設備名稱組合 Receiver 的 API URL。 | 供 Gateway 查詢接收端位置。 |
+| `gateway/routes.py` | 定義 Gateway API：設備查詢、服務查詢及明文／加密請求的接收、驗證與轉送流程。 | 接收 Sender 請求，呼叫加密與轉送功能。 |
+| `gateway/forwarding.py` | 向指定 Receiver 發出 HTTP 請求、查詢支援的 Plugin 功能、取得回應並處理下游連線或狀態錯誤。 | 由 Gateway 路由呼叫，使用 HTTPX 通訊。 |
+| `gateway/schemas.py` | 定義並驗證標準 JSON 指令格式（例如 `source`、`target`、`action`、`parameters`）。 | 協助 API 拒絕格式不符的請求。 |
+| `crypto_utils.py`（若為獨立檔案） | 集中處理 AES-GCM 加解密、nonce、金鑰與加密封裝、認證驗證；依版本可能包含不同傳輸方向的金鑰衍生邏輯。 | 由 Gateway 與 Device Node 的加密流程共用。 |
+| `device_node.py` | 統一的設備節點程式；依互動選單擔任 Sender、Receiver 或雙向節點，負責傳送指令、接收請求、載入 Plugin 及回傳結果。 | Sender 與 Gateway 通訊；Receiver 依 `action` 執行外掛。 |
+| `plugins/calculator.py` | 提供 `calculate_sum`：接收數字 `a`、`b` 並回傳兩數總和。 | 由 Receiver 的 Plugin 載入機制註冊與呼叫。 |
+| `plugins/message.py` | 提供 `send_message`：接收字串，計算長度並回傳轉換為大寫的文字。 | 由 Receiver 的 Plugin 載入機制註冊與呼叫。 |
+| `devices.json` | 儲存 Gateway 的設備名稱、IP、Port 與 API 路徑設定。 | 由 `device_registry.py` 讀寫；非加密金鑰儲存檔。 |
+| `requirements.txt` | 列出安裝 Gateway／Device Node 所需的 Python 套件。 | 用於 `pip install -r requirements.txt`。 |
+| `tamper_proxy.py`（測試工具） | 測試時攔截加密 HTTP 請求，翻轉 `ciphertext` 的一個位元再轉送，確認 Gateway 的 AES-GCM 驗證拒絕機制。 | **僅用於測試**，不屬於正式資料轉送的必要元件；需確認已放入 Repository 才列為實際檔案。 |
+
+> `crypto_utils.py` 與 `tamper_proxy.py` 的實際存放位置可能因版本不同而變動；若目前 GitHub 版本將加密函式整合於其他檔案，請以實際路徑取代上述名稱。不要將測試 Proxy 誤認為正常通訊流程必經的元件。
+
+#### Gateway 模組之間的呼叫關係
+
+```text
+main.py（啟動入口）
+  ├── gateway/cli.py（啟動設定與互動選單）
+  ├── gateway/device_registry.py ↔ devices.json（設備資料）
+  └── gateway/app.py（建立 FastAPI）
+        └── gateway/routes.py（處理 API 請求）
+              ├── gateway/schemas.py（驗證資料格式）
+              ├── gateway/device_registry.py（查詢目的設備）
+              ├── crypto_utils.py／等效加密功能（加密、解密、驗證）
+              └── gateway/forwarding.py（發送至 Receiver）
+```
+
+#### Device Node 與 Plugin 的執行關係
+
+```text
+device_node.py
+  ├── Sender：選擇目標／動作 → 準備 JSON → 明文或 AES-GCM 加密 → 發送
+  └── Receiver：接收請求 → 必要時解密及驗證 → 依 action 呼叫 Plugin
+        ├── plugins/message.py → send_message
+        └── plugins/calculator.py → calculate_sum
+      執行結果 → 明文或 AES-GCM 加密回傳 Gateway → Sender
+```
+
+**開發上的優點：** API 路由、設備設定、加密及外掛各自分工。新增其他設備時可以更新設備列表；新增其他功能時則可擴充 Plugin，而不必把所有功能直接寫進 Gateway 路由。
+
 ## 3. 開發與測試環境
 
 | 項目 | 使用環境 |
